@@ -1,77 +1,48 @@
-_spinner-braille:
+# Helper: Create PR from file (extracts title and body)
+_create-pr-from-file file:
     #!/usr/bin/env bash
-    chars="⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
-    while true; do
-        for (( i=0; i<${#chars}; i++ )); do
-            echo -ne "${chars:$i:1}\b"
-            sleep 0.08
-        done
-    done
+    tmpfile="{{file}}"
+    bodyfile=$(mktemp --suffix=.md)
+    ${EDITOR:-vim} "$tmpfile"
+    if [ -s "$tmpfile" ]; then
+        title=$(head -n 1 "$tmpfile")
+        tail -n +3 "$tmpfile" > "$bodyfile"
+        gh pr create --title "$title" --body-file "$bodyfile"
+    else
+        echo "PR creation aborted (empty message)"
+    fi
+    rm "$bodyfile"
 
-
+# Generate commit message using Claude and open editor to review before committing
 [positional-arguments]
 commit *args:
     #!/usr/bin/env bash
     tmpfile=$(mktemp)
-    echo -n "Generating commit message... "
-    tput civis  # Hide cursor
-    just _spinner-braille 2>/dev/null &
-    spinner_pid=$!
-    claude -p "/commit $@" > "$tmpfile" &
-    pid=$!
-    wait $pid
-    kill $spinner_pid 2>/dev/null
-    tput cnorm  # Show cursor
+    gum spin --spinner dot --title "Generating commit message..." -- claude -p "/commit $@" > "$tmpfile"
     echo "✓"
     git commit -e -m "$(cat "$tmpfile")"
     rm "$tmpfile"
 
+
+# Choose between simple and full PR
 [positional-arguments]
 pr *args:
+ @just $(gum choose {simple-pr,full-pr}) "$@"
+
+# Generate a fully detailed PR using Claude & open editor to review PR description
+[positional-arguments]
+full-pr *args:
     #!/usr/bin/env bash
     tmpfile=$(mktemp --suffix=.md)
-    bodyfile=$(mktemp --suffix=.md)
-    echo -n "Generating PR description... "
-    tput civis  # Hide cursor
-    just _spinner-braille 2>/dev/null &
-    spinner_pid=$!
-    claude -p "/pr $@" > "$tmpfile" &
-    pid=$!
-    wait $pid
-    kill $spinner_pid 2>/dev/null
-    tput cnorm  # Show cursor
-    echo "✓"
-    ${EDITOR:-vim} "$tmpfile"
-    if [ -s "$tmpfile" ]; then
-        title=$(head -n 1 "$tmpfile")
-        tail -n +3 "$tmpfile" > "$bodyfile"
-        gh pr create --title "$title" --body-file "$bodyfile"
-    else
-        echo "PR creation aborted (empty message)"
-    fi
-    rm "$tmpfile" "$bodyfile"
+    gum spin --spinner dot --title "Generating PR description..." -- claude -p "/pr $@" > "$tmpfile"
+    just _create-pr-from-file "$tmpfile"
+    rm "$tmpfile"
 
+# Generate a simple PR using Claude & open editor to review PR description
 [positional-arguments]
 simple-pr *args:
     #!/usr/bin/env bash
     tmpfile=$(mktemp --suffix=.md)
-    bodyfile=$(mktemp --suffix=.md)
-    echo -n "Generating simple PR description... "
-    tput civis  # Hide cursor
-    just _spinner-braille 2>/dev/null &
-    spinner_pid=$!
-    claude -p "/simple-pr $@" > "$tmpfile" &
-    pid=$!
-    wait $pid
-    kill $spinner_pid 2>/dev/null
-    tput cnorm  # Show cursor
-    echo "✓"
-    ${EDITOR:-vim} "$tmpfile"
-    if [ -s "$tmpfile" ]; then
-        title=$(head -n 1 "$tmpfile")
-        tail -n +3 "$tmpfile" > "$bodyfile"
-        gh pr create --title "$title" --body-file "$bodyfile"
-    else
-        echo "PR creation aborted (empty message)"
-    fi
-    rm "$tmpfile" "$bodyfile"
+    gum spin --spinner dot --title "Generating Simple PR description..." -- claude -p "/simple-pr $@" > "$tmpfile"
+    just _create-pr-from-file "$tmpfile"
+    rm "$tmpfile"
